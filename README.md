@@ -1,17 +1,17 @@
 # FNCE 2370 | Team 7 — Predicting Corporate Distress Risk
 
-Fall 2026 · Topic 5 · Parts I–III: Data preparation, feature construction and chronological research design.
+Fall 2026, Topic 5. Replication code for the Team 7 report.
 
-We prepare a common U.S. security-month panel for predicting one-month-ahead corporate failure, following the economic logic of Campbell, Hilscher and Szilagyi (2008; CHS). This code supports the eight-predictor dynamic logit benchmark and expanded models with 37 additional Global Characteristics. The baseline notebook covers model estimation, evaluation, and two robustness checks. **The Parts I–III pipeline has been run successfully on the supplied full dataset; the TA clarified the supplied target, timing and imputation conventions and permitted use of the premerged file on November 24, 2026. These clarifications do not change the executed pipeline.**
+We prepare a common U.S. security-month panel for predicting one-month-ahead corporate failure, following the economic logic of Campbell, Hilscher and Szilagyi (2008; CHS). This code supports the eight-predictor dynamic logit benchmark and expanded models with 37 additional Global Characteristics. The notebooks reproduce the benchmark, alternative models, robustness checks and report exhibits from the instructor’s premerged panel. The course TA approved use of that panel on November 24, 2026.
 
 ## Setup and replication
 
 1. Obtain the instructor-provided `Project_5_data_chs_main_global.parquet` through the course and place it in the repository root. The raw and derived datasets are not distributed in this repository.
-2. Open the repository root in VS Code (with Python and Jupyter extensions) or use another Jupyter-compatible environment. The verified local environment was Python **3.11.5**, NumPy 1.24.3, pandas 2.0.3, PyArrow 11.0.0, Matplotlib 3.7.2 and ipykernel 6.25.0. Install the direct dependencies if needed:
+2. Open the repository root in VS Code (with Python and Jupyter extensions) or use another Jupyter-compatible environment. The verified local environment was Python **3.9.6**, NumPy 1.24.3, pandas 2.0.3, PyArrow 11.0.0, Matplotlib 3.7.2, ipykernel 6.25.0, scikit-learn 1.5.2 and SciPy 1.11.4. Install the direct dependencies if needed:
    ```bash
    python -m pip install -r requirements.txt
    ```
-   These are the tested direct versions, not a full environment lockfile. Use Python 3.11. Select that environment as the notebook kernel. The compressed raw file is about 2.44 GB; allow several GB of working RAM and disk space for intermediate outputs.
+   These are the tested direct versions, not a full environment lockfile. Use Python 3.9. Select that environment as the notebook kernel. The compressed raw file is about 2.44 GB; allow several GB of working RAM and disk space for intermediate outputs.
 3. Run the notebooks in the following order from the repository root. Shut down the previous kernel between notebooks to free memory. Do not bypass failed assertions.
 
 | Order | Notebook | Main purpose / reproducible outputs |
@@ -21,14 +21,10 @@ We prepare a common U.S. security-month panel for predicting one-month-ahead cor
 | 02 | `02_part_I_distressdefinition.ipynb` | Target and at-risk validation, merge diagnostics, sample attrition, censoring and lifecycle tables; `part_I_panel.parquet`. |
 | 03 | `03_part_II_featureengineering.ipynb` | CHS construction checks, feature coverage and selection, preprocessing parameters, manifest, missingness and economic diagnostic tables; `part_II_features.parquet`; `global_feature_coverage.png`. |
 | 04 | `04_part_III_chronologicaldesign.ipynb` | Chronological splits, common modeling panel, split statistics, environment and preprocessing verification; `part_III_model_panel.parquet`. |
+| 05 | `05_chs_baseline_evaluation.ipynb` | CHS logit, clustered inference, regime and complete-case comparisons, and benchmark forecasts. |
+| 06 | `06_part_VI_alternative_models.ipynb` | Ridge selection and refits, combined forecast file, model comparison and report exhibits. |
 
 The notebooks automatically create `data/processed/`, `outputs/tables/` and `outputs/figures/` as needed. Re-run the relevant notebook to reproduce its tables and figures. Some checked-in notebooks retain outputs from a previous run. Clear outputs before sharing notebooks that display sample rows or local paths.
-
-Run the synthetic-data unit tests from the repository root:
-```bash
-python -m unittest discover -s tests -v
-```
-Three tests cover fixed transformations, missing/infinite values, and rejection of invalid training/required features. All passed in the local replication.
 
 ## Research design and modeling choices
 
@@ -67,52 +63,48 @@ These are descriptive replication checks, not test-performance-based model selec
 
 ## Model handoff (Parts IV onward)
 
-Use `data/processed/part_III_model_panel.parquet`, the ordered `outputs/tables/feature_manifest.csv`, `outputs/tables/preprocessing_params_initial.csv`, and `src/preprocessing.py`. The manifest is the authoritative predictor allowlist; **do not use all numeric columns as predictors**. The broader Part II panel supports alternative sample restrictions.
+Use `data/processed/part_III_model_panel.parquet`, the ordered `outputs/tables/feature_manifest.csv`, `outputs/tables/preprocessing_params_initial.csv`; preprocessing helpers are defined in the notebooks. The manifest is the authoritative predictor allowlist; **do not use all numeric columns as predictors**. The broader Part II panel supports alternative sample restrictions.
 
-Example for fixed initial training/validation (run from the repository root):
-```python
-import pandas as pd
-from src.preprocessing import transform_features
-
-manifest = pd.read_csv('outputs/tables/feature_manifest.csv')
-selected = manifest.loc[manifest['selected'].astype(str).str.lower().eq('true')]
-chs = selected.loc[selected['source'].eq('CHS'), 'feature'].tolist()
-global_features = selected.loc[selected['source'].eq('Global Characteristics'), 'feature'].tolist()
-features = chs  # or chs + global_features for an expanded model
-params = pd.read_csv('outputs/tables/preprocessing_params_initial.csv', index_col='feature').loc[features]
-panel = pd.read_parquet('data/processed/part_III_model_panel.parquet',
-                        columns=['split', 'target', 'labeled'] + features)
-
-def development_xy(split):
-    assert split in ('train', 'validation')
-    rows = panel.loc[panel['split'].eq(split) & panel['labeled']]
-    return transform_features(rows[features], params), rows['target'].astype(int)
-
-X_train, y_train = development_xy('train')
-X_val, y_val = development_xy('validation')
-```
-
-- During development, choose features, hyperparameters, thresholds and calibration using only pre-2004 data. Refit preprocessing and any scaling within each training fold for rolling-origin validation. Do not tune on test outcomes.
-- After the design is frozen, refit preprocessing and the selected model on the 1,636,175 eligible labeled development rows through December 2003. Part III's `DESIGN_FROZEN` is deliberately `False`; set it to `True` only when the team is ready to generate final preprocessing parameters. This does not fit model coefficients. Fit/choose calibration and thresholds using pre-2004 out-of-sample development predictions; document their transfer to the refitted model. Do not calibrate on final-test labels or in-sample fitted probabilities.
-- Generate probabilities for all eligible test rows; evaluate competing models on the same labeled rows. Preserve PERMNO, PERMCO, feature month, forecast month, target, split and each model's probability for the final prediction file. Account for within-company dependence when conducting inference. The representative-security diagnostic is available as a basis for robustness testing.
+The preprocessing helpers are defined in Notebooks 03–06. Run the relevant notebook cells, then use the feature manifest as the predictor allowlist. Keep model development on the train and validation splits.
 
 ## Reproduce the baseline and robustness checks
 
-After running Parts I–III, install the modeling dependencies from the repository root:
+Install all notebook dependencies once from the repository root:
 
 ```bash
-python -m pip install -r requirements-baseline.txt
+python -m pip install -r requirements.txt
 ```
 
 Open `05_chs_baseline_evaluation.ipynb` from the repository root and run all cells. Set `HANDOFF_ROOT` in the first code cell if you generated the Parts I–III files elsewhere.
 
 The baseline uses unpenalized pooled logit. It selects an F1 threshold on 1996–2003 forecasts, then refits the preprocessing and model through December 2003 and carries the threshold into the 2004–2024 test. The calibration plots evaluate the original forecast probabilities. Coefficient inference uses standard errors clustered by PERMCO, with PERMNO as a fallback when PERMCO is missing. Risk capture ranks securities within each forecast month.
 
-The notebook exports test predictions, validation and test metrics, development fit statistics, calibration and annual rates, risk-decile feature profiles, regime comparisons, and a complete-case SIGMA sensitivity analysis. The complete-case comparison uses the same test rows for both models, and its prediction column is missing where that specification cannot score the observation.
+The notebook exports forecasts for every split, validation and test metrics, development fit statistics, calibration and annual rates, risk-decile feature profiles, regime comparisons, and a complete-case SIGMA sensitivity analysis. The complete-case comparison uses the same test rows for both models, and its prediction column is missing where that specification cannot score the observation.
 
 ## Reproduce the Part VI model comparison
 
 Run `06_part_VI_alternative_models.ipynb` after Notebook 05 from the repository root. It compares the CHS benchmark with CHS-only ridge and ridge on all 45 predictors. It chooses regularization by validation log loss and freezes the threshold on validation before refitting through 2003. The notebook exports the validation grid, test comparison, and combined predictions under `outputs/baseline`.
+
+Notebook 06 ends by rebuilding the report exhibits from its combined test forecasts. It writes the monthly review table, top-decile calibration table, and calibration/stability figure to `outputs/report/`.
+
+## Prediction file and report exhibits
+
+Submit `outputs/baseline/part_vi_predictions.parquet` with the replication code. Notebook 06 also writes the same records to `outputs/baseline/part_vi_predictions.csv.gz`. Each row has a unique `permno` and `forecast_month`, plus company identifiers `permco` and `gvkey`, the information cutoff `feature_month`, realized outcome `target` when known, and `split`. The four probability columns are `chs_logit`, `ridge_chs`, `ridge_expanded`, and `complete_case_probability`. The last is blank when raw SIGMA is unavailable.
+
+Training scores are fitted values. Validation scores use models and preprocessing fitted on initial training, with ridge strengths selected on validation. The final test scores use refits through December 2003 with choices frozen and cover all 252 months through December 2024. Reported test metrics use test rows with observed outcomes.
+
+| Report exhibit | Notebook | Source or generated file |
+|---|---|---|
+| Table 1 | 04 | `outputs/tables/chronological_split_summary.csv`, common baseline-eligible rows and labeled counts |
+| Table 2 | 03 | Feature definitions in the notebook and CHS (2008), Tables II–III |
+| Table 3 | 05 | `outputs/baseline/chs_coefficients.csv` and `development_fit.csv`. Published column from CHS (2008), Table III, Model 2, 1963–2003 failure column |
+| Tables 4, 6 and 7 | 06 | `outputs/baseline/part_vi_test_comparison.csv` |
+| Table 5 | 06 | `outputs/report/table_5_monthly_capture.csv` |
+| Table 8 | 06 | `outputs/report/table_8_top_decile_calibration.csv` |
+| Calibration detail table | 06 | `outputs/report/calibration_deciles_all_models.csv`. Failure counts are `realized × n` rounded to integers |
+| Figure 1 | 06 | `outputs/report/figure_1_calibration_stability.png` |
+| Table 9 | 05 | `outputs/baseline/regime_robustness.csv` |
+| Table 10 | 05 | `outputs/baseline/complete_case_robustness.csv` |
 
 ## Source construction and limitations
 
