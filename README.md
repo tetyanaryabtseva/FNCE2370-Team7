@@ -4,7 +4,7 @@
 2. In a Python environment (we used Python 3.9), install dependencies with `python -m pip install -r requirements.txt` and select that environment as your Jupyter kernel.
 3. From the repository root, run all cells in notebooks `00` through `06` in numeric order. Close each kernel before starting the next to free memory. The sampling diagnostic in notebook `03` uses seed 42.
 
-Notebook `06` writes the prediction deliverable to `outputs/baseline/part_vi_predictions.parquet` and also saves a compressed CSV copy. Use the `split` column to identify test forecasts.
+The final submission file is [part_vi_predictions.parquet](part_vi_predictions.parquet). We added it manually to the repository root after running notebook `06`, which writes the generated Parquet and compressed CSV to `outputs/baseline/`. Use the `split` column to identify test forecasts.
 
 ## Report tables and figure
 
